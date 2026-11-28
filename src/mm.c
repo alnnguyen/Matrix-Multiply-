@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <string.h>
+#include <omp.h>
 #define _POSIX_C_SOURCE 200809L
 
 // C = A * B, all N x N, stored flat: element (i,j) is at [i*N + j]
@@ -62,7 +63,18 @@ void mm_tiled(const double *A, const double *B, double *C, int N, int T) {
         }
     }
 }
-
+// Multithreaded i-k-j: each thread computes different rows of C
+void mm_omp(const double *A, const double *B, double *C, int N) {
+    #pragma omp parallel for
+    for (int i = 0; i < N; i++) {
+        for (int k = 0; k < N; k++) {
+            double a_ik = A[i * N + k];
+            for (int j = 0; j < N; j++) {
+                C[i * N + j] += a_ik * B[k * N + j];
+            }
+        }
+    }
+}
 // Defines a helper that returns the current monotonic time in seconds
 double now_seconds(void) {
     struct timespec t;
@@ -94,6 +106,9 @@ int main(int argc, char **argv) {
     } 
     else if (strcmp(version, "tiled") == 0) {
     mm_tiled(A, B, C, N, T);
+    } 
+    else if (strcmp(version, "omp") == 0) {
+    mm_omp(A, B, C, N);
     }
 
     else {
@@ -106,7 +121,7 @@ int main(int argc, char **argv) {
     for (long i = 0; i < (long)N * N; i++) checksum += C[i];
 
 
-    printf("%s,%d,%.6f,%.6f\n", version, N, elapsed, checksum);
+    printf("%s,%d,%d,%.6f,%.6f\n", version, N, omp_get_max_threads(), elapsed, checksum);
 
     free(A); free(B); free(C);
     return 0;

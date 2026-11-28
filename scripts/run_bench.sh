@@ -12,6 +12,7 @@ mkdir -p results
 OUTPUT="results/results.csv"
 SYSINFO="results/system_info.txt"
 RUNS=5
+TILE_SIZE=64
 
 # Record the system setup, for reproducibility
 {
@@ -26,19 +27,28 @@ RUNS=5
 } > "$SYSINFO"
 
 # CSV header (overwrites any old results)
-echo "build,version,n,run,seconds,checksum" > "$OUTPUT"
+echo "build,version,n,run,threads,seconds,checksum" > "$OUTPUT"
 
 for executable in mm_O0 mm_O2 mm_O3; do
-    for version in ijk ikj; do
-        for size in 128 256 512; do
-            for run in $(seq 1 "$RUNS"); do
-                # Program prints: version,n,seconds,checksum
-                line=$("./$executable" "$version" "$size")
-                v=${line%%,*}       # version (text before the first comma)
-                rest=${line#*,}     # everything after the first comma: n,seconds,checksum
-                n=${rest%%,*}       # n
-                rest=${rest#*,}     # seconds,checksum
-                echo "$executable,$v,$n,$run,$rest" | tee -a "$OUTPUT"
+    for version in ijk ikj tiled omp; do
+        # Only omp is multithreaded; everything else runs with 1 thread
+        if [[ "$version" == omp ]]; then
+            thread_list="1 2 4 8"
+        else
+            thread_list="1"
+        fi
+
+        for t in $thread_list; do
+            for size in 128 256 512 1024; do
+                for run in $(seq 1 "$RUNS"); do
+                    if [[ "$version" == tiled ]]; then
+                        line=$(OMP_NUM_THREADS=$t "./$executable" "$version" "$size" "$TILE_SIZE")
+                    else
+                        line=$(OMP_NUM_THREADS=$t "./$executable" "$version" "$size")
+                    fi
+                    IFS=, read -r v n threads seconds checksum <<< "$line"
+                    echo "$executable,$v,$n,$run,$threads,$seconds,$checksum" | tee -a "$OUTPUT"
+                done
             done
         done
     done
